@@ -24,8 +24,12 @@ OKAME_PALETTE = {
     "K": (34, 30, 30), "k": (200, 170, 80), "b": (214, 190, 178),
     "g": (112, 112, 122), "W": (244, 244, 244), "P": (232, 166, 166),
     "c": (247, 240, 220), "t": (239, 229, 168),
+    "n": (140, 200, 255),
 }
-# コマはすべて 8x8 ピクセル → 4行。冠羽は根元を固定し、先だけを揺らす
+# 高さ 8 ピクセル → 4行。体は 8 マス幅で描き、翼や音符のために左右を空けて全コマを
+# WIDTH マスにそろえる (幅が変わると、動きが切り替わるたびに横の文字がずれる)
+WIDTH = 12
+# 冠羽は根元を固定し、先だけを揺らす
 _FRONT = [
     "...y....",   # 冠羽の根元
     "..YyYY..",
@@ -50,6 +54,10 @@ def _mirror(rows):
     return [r[::-1] for r in rows]
 
 
+def _pad(rows, left=2):
+    return [("." * left + r).ljust(WIDTH, ".") for r in rows]
+
+
 def _puff(eyes):
     return ["........", "...yy...", ".YYyYYY.", eyes,
             "YOYbbYOY", "gYYYYYYg", "gWccccWg", ".cPccPc."]
@@ -69,6 +77,25 @@ CROUCH = ["........", "....yy..", "...y....", "..YyYY..",
 PUFF = _puff("YYKYYKYY")
 # 目をつぶるコマ。1 ドットだと「半分黄色い目」に見えるので 2 マスの横線 (k) にする
 PUFF_SLEEP = _puff("YkkYYkkY")
+# 毛づくろい: うしろを振り向いて目を閉じ、翼をはむはむする
+PREEN = ["......yy", ".....y..", "...YYyY.", "...kkYYc",
+         "..bYYOOc", ".gggYYc.", "tggWccc.", "...P.P.."]
+PREEN_NIBBLE = ["........", "......yy", ".....y..", "...YYyY.",
+                "...kkYYc", ".gbYYOOc", "tggWYYc.", "...P.P.."]
+# 羽ばたき: 翼を振り下ろすコマでは体が 1 マス浮く
+FLAP_SIDE_UP = ["ggg.........", ".gggg.yy....", "..ggggyYYY..", "..WgggYYKY..",
+                "...WWgOOYYb.", "....cccccY..", "..ttccccc...", ".....P.P...."]
+FLAP_SIDE_DOWN = ["......yy....", "......YyYY..", ".....cYYKY..", "....ccOOYYb.",
+                  "..ttggggYY..", "....ggggcc..", "...gggWW....", "..ggWW......"]
+FLAP_UP = ["g.....yy...g", "gg...y....gg", "ggg.YyYY.ggg", ".ggYKYYKYgg.",
+           ".WgOYbbYOgW.", "..WcYYYYcW..", "...cccccc...", "....P..P...."]
+FLAP_DOWN = [".....yy.....", "....YyYY....", "...YKYYKY...", "...OYbbYO...",
+             "..gcYYYYcg..", ".ggccccccgg.", "ggW.P..P.Wgg", "gW........Wg"]
+# うたう: 頭だけを左右に揺らす。音符 (n) は揺れたのと反対側に出す
+SING_LEFT = [".....yy...nn", "....y.....n.", "...YyYY..nn.", "..YKYYKY.nn.",
+             "..OYbbYO....", "..gcYYYYcg..", "..gWccccWg..", "....P..P...."]
+SING_RIGHT = [".nn...yy....", ".n....y.....", "nn...YyYY...", "nn..YKYYKY..",
+              "....OYbbYO..", "..gcYYYYcg..", "..gWccccWg..", "....P..P...."]
 
 # 動きとセリフは組にして SCENE_SEC 秒ごとに切り替える。コマは毎秒 1 つ進み、繰り返す
 SCENE_SEC = 10
@@ -77,14 +104,22 @@ SIDE_LOOK = [SIDE, SIDE, SIDE_SWAY, SIDE]
 DANCE = [STEP_LEFT, CROUCH, STEP_RIGHT, CROUCH]
 FLUFF = [PUFF, PUFF_SLEEP, PUFF_SLEEP, PUFF_SLEEP]
 SPIN = [FRONT, SIDE, BACK, SIDE_LEFT]
+PREENING = [SIDE, PREEN, PREEN_NIBBLE, PREEN, PREEN_NIBBLE, PREEN]
+FLAP_SIDE = [FLAP_SIDE_UP, FLAP_SIDE_DOWN]
+FLAP = [FLAP_UP, FLAP_DOWN]
+SING = [SING_LEFT, FRONT, SING_RIGHT, FRONT]
 
 # (出やすさ, コマの並び, セリフ)
 SCENES_NORMAL = [
     (4, SWAY, ["ピィ！", "がんばって〜", "ぴよぴよ", "カキカキ", "いいかんじ！"]),
-    (3, SIDE_LOOK, ["ピュイ〜♪", "なでて"]),
+    (2, SIDE_LOOK, ["なでて", "なぁに？"]),
     (2, DANCE, ["ノリノリ♪"]),
     (1, FLUFF, ["ぬくぬく"]),
     (2, SPIN, ["くるっ"]),
+    (2, SING, ["ピュイ〜♪"]),
+    (2, PREENING, ["おていれ中"]),
+    (1, FLAP_SIDE, ["ばさばさっ"]),
+    (1, FLAP, ["ばさばさっ"]),
 ]
 SCENES_FULL = [(1, [FRONT_SWAY], ["おなかいっぱい…", "そろそろ /compact ？", "あたまパンパン"])]
 SCENES_SLEEPY = [(1, [PUFF_SLEEP], ["zzz…", "ねむい…"])]
@@ -95,7 +130,10 @@ def pick_scene(tick, sleepy, full):
     scenes = SCENES_SLEEPY if sleepy else SCENES_FULL if full else SCENES_NORMAL
     rnd = random.Random(tick // SCENE_SEC)
     _, frames, lines = rnd.choices(scenes, weights=[s[0] for s in scenes])[0]
-    return frames[tick % SCENE_SEC % len(frames)], rnd.choice(lines)
+    rows = frames[tick % SCENE_SEC % len(frames)]
+    if len(rows[0]) < WIDTH:
+        rows = _pad(rows)
+    return rows, rnd.choice(lines)
 
 
 def px(c):
