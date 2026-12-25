@@ -22,36 +22,80 @@ for _s in (sys.stdin, sys.stdout):
 OKAME_PALETTE = {
     "y": (250, 214, 60), "Y": (255, 232, 120), "O": (246, 132, 52),
     "K": (34, 30, 30), "k": (200, 170, 80), "b": (214, 190, 178),
-    "G": (156, 156, 162), "g": (112, 112, 122), "W": (244, 244, 244),
-    "P": (232, 166, 166),
+    "g": (112, 112, 122), "W": (244, 244, 244), "P": (232, 166, 166),
+    "c": (247, 240, 220), "t": (239, 229, 168),
 }
-# 8x8 ピクセル → 4行。冠羽 2 行 + 頭 3 行 + 体 3 行 (セキセイインコと同じ頭身に冠羽を足す)
-OKAME_BODY = [
+# コマはすべて 8x8 ピクセル → 4行。冠羽は根元を固定し、先だけを揺らす
+_FRONT = [
     "...y....",   # 冠羽の根元
     "..YyYY..",
     ".YKYYKY.",
     ".OYbbYO.",
-    "gGYYYYGg",   # 黄色い顔が喉まで続き、横に翼 (縦2マス)
-    "gWGGGGWg",   # 翼の白い模様
-    "..P..P..",
+    "gcYYYYcg",   # 黄色い顔が喉まで続き、横に翼 (縦2マス)
+    "gWccccWg",   # クリーム色の胸と、翼の白い模様
 ]
-# 冠羽の先だけを揺らす (根元とは斜めにつながる位置だけ)
-OKAME_CREST_TIPS = ["....yy..", "....yy..", "...yy...", "....yy.."]
+_FEET = "..P..P.."
+_SIDE = [         # 右向き (セリフの側を向く)
+    "....y...",
+    "...YyYY.",
+    "..cYYKY.",
+    "..cOOYYb",
+    ".gggcYY.",
+    "tggWccc.",   # t: しっぽ
+    "...P.P..",
+]
 
 
-def okame_frame(tick, sleepy, full, blink):
-    # まばたきは 1 ドットだと「半分黄色い目」に見えるのでしない
-    tip = OKAME_CREST_TIPS[tick % len(OKAME_CREST_TIPS)] if not (sleepy or full) else "...yy..."
-    rows = [tip] + list(OKAME_BODY)
-    if sleepy:
-        # おやすみモードは目をつぶる。1 ドットだと「半分黄色い目」に見えるので 2 マスの横線にする
-        rows[3] = ".kkYYkk."   # k: くすんだ黄色の横線
-    return rows
+def _mirror(rows):
+    return [r[::-1] for r in rows]
 
 
-LINES_NORMAL = ["ピィ！", "がんばって〜", "ぴよぴよ", "カキカキ", "なでて", "ピュイ〜♪", "いいかんじ！"]
-LINES_FULL = ["おなかいっぱい…", "そろそろ /compact ？", "あたまパンパン"]
-LINES_SLEEPY = ["zzz…", "ねむい…"]
+def _puff(eyes):
+    return ["........", "...yy...", ".YYyYYY.", eyes,
+            "YOYbbYOY", "gYYYYYYg", "gWccccWg", ".cPccPc."]
+
+
+FRONT = ["....yy.."] + _FRONT + [_FEET]
+FRONT_SWAY = ["...yy..."] + _FRONT + [_FEET]
+SIDE = ["..yy...."] + _SIDE
+SIDE_SWAY = ["...yy..."] + _SIDE
+SIDE_LEFT = _mirror(SIDE)
+BACK = ["....yy..", "...y....", "..YyYY..", ".YYYYYY.",
+        ".YYYYYY.", "gcWttWcg", "gWcttcWg", "..PttP.."]
+STEP_LEFT = ["....yy.."] + _FRONT + ["..P....."]
+STEP_RIGHT = ["...yy..."] + _FRONT + [".....P.."]
+CROUCH = ["........", "....yy..", "...y....", "..YyYY..",
+          ".YKYYKY.", "gOYbbYOg", "gWYYYYWg", _FEET]
+PUFF = _puff("YYKYYKYY")
+# 目をつぶるコマ。1 ドットだと「半分黄色い目」に見えるので 2 マスの横線 (k) にする
+PUFF_SLEEP = _puff("YkkYYkkY")
+
+# 動きとセリフは組にして SCENE_SEC 秒ごとに切り替える。コマは毎秒 1 つ進み、繰り返す
+SCENE_SEC = 10
+SWAY = [FRONT, FRONT, FRONT_SWAY, FRONT]
+SIDE_LOOK = [SIDE, SIDE, SIDE_SWAY, SIDE]
+DANCE = [STEP_LEFT, CROUCH, STEP_RIGHT, CROUCH]
+FLUFF = [PUFF, PUFF_SLEEP, PUFF_SLEEP, PUFF_SLEEP]
+SPIN = [FRONT, SIDE, BACK, SIDE_LEFT]
+
+# (出やすさ, コマの並び, セリフ)
+SCENES_NORMAL = [
+    (4, SWAY, ["ピィ！", "がんばって〜", "ぴよぴよ", "カキカキ", "いいかんじ！"]),
+    (3, SIDE_LOOK, ["ピュイ〜♪", "なでて"]),
+    (2, DANCE, ["ノリノリ♪"]),
+    (1, FLUFF, ["ぬくぬく"]),
+    (2, SPIN, ["くるっ"]),
+]
+SCENES_FULL = [(1, [FRONT_SWAY], ["おなかいっぱい…", "そろそろ /compact ？", "あたまパンパン"])]
+SCENES_SLEEPY = [(1, [PUFF_SLEEP], ["zzz…", "ねむい…"])]
+
+
+def pick_scene(tick, sleepy, full):
+    """時刻から (コマ, セリフ) を決める"""
+    scenes = SCENES_SLEEPY if sleepy else SCENES_FULL if full else SCENES_NORMAL
+    rnd = random.Random(tick // SCENE_SEC)
+    _, frames, lines = rnd.choices(scenes, weights=[s[0] for s in scenes])[0]
+    return frames[tick % SCENE_SEC % len(frames)], rnd.choice(lines)
 
 
 def px(c):
@@ -112,21 +156,11 @@ def main():
     pct = context_pct(data)
     hour = time.localtime(now).tm_hour
 
-    # 状態: 深夜は寝る、コンテキストが多いとぐったり
+    # 状態: 深夜は丸くなって寝る、コンテキストが多いとぐったり
     sleepy = 1 <= hour < 6
     full = pct is not None and pct >= 80
 
-    blink = sleepy or (tick % 7 == 0)  # まばたき / 寝てる
-    rows = okame_frame(tick, sleepy, full, blink)
-
-    # セリフは10秒ごとに変わる
-    rnd = random.Random(tick // 10)
-    if sleepy:
-        say = rnd.choice(LINES_SLEEPY)
-    elif full:
-        say = rnd.choice(LINES_FULL)
-    else:
-        say = rnd.choice(LINES_NORMAL)
+    rows, say = pick_scene(tick, sleepy, full)
 
     bird = render(rows)
     dim, bold, rst = "\x1b[2m", "\x1b[1m", "\x1b[0m"
